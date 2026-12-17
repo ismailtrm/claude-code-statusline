@@ -98,12 +98,12 @@ safe_git() {
         -c diff.autoRefreshIndex=false -c safe.bareRepository=explicit -C "$directory" "$@" 2>/dev/null
 }
 # A working-tree diff runs clean filters. Filters from the user's own config (git-lfs) are fine,
-# ones defined by the repo itself are not; if that cannot be determined, assume the repo has them
+# ones defined by the repo itself (or plugged into git-lfs by it) are not; if that cannot be determined, assume the repo has them
 repo_has_filters() {
     local out
     out=$(safe_git config --includes --show-scope --name-only --list) || return 0
     # Bytewise: in a UTF-8 locale a name with invalid bytes would not match
-    printf '%s\n' "$out" | LC_ALL=C grep -qE '^(local|worktree)[[:space:]]+filter\.'
+    printf '%s\n' "$out" | LC_ALL=C grep -qiE '^(local|worktree)[[:space:]]+(filter|lfs\.extension)\.'
 }
 refresh_git_cache() {
     local cts
