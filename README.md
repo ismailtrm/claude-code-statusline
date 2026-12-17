@@ -51,4 +51,5 @@ To update, run `git pull` and `bash install.sh` again.
 s=~/.claude/settings.json
 jq 'del(.statusLine)' "$s" > /tmp/settings.json && cat /tmp/settings.json > "$s" && rm /tmp/settings.json
 rm ~/.claude/statusline-command.sh
+rm -r ~/.cache/claude-statusline
 ```

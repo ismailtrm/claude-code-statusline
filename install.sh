@@ -70,7 +70,7 @@ fi
 # Smoke test with sample input
 out=$(jq -n --arg d "$PWD" '{session_id: "install-test", model: {display_name: "Opus 5.5"}, workspace: {current_dir: $d},
   context_window: {context_window_size: 1000000, total_input_tokens: 120000}}' | "$DEST")
-rm -f /tmp/statusline-ctx-install-test
+rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline/ctx-install-test"
 case "$out" in
   *"12%"*) echo "Test run:  OK"; echo; echo "Restart Claude Code to see the status line." ;;
   *) echo "Test run:  FAILED, unexpected output: $out" >&2; exit 1 ;;

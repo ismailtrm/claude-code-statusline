@@ -9,9 +9,13 @@ printf -v now '%(%s)T' -1
 # Context growth needs history: a few (time, tokens) samples per session
 session_id="nosession"
 [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && session_id="${BASH_REMATCH[1]}"
-CTX_STATE="/tmp/statusline-ctx-${session_id}"
+# State lives in a private per-user directory: predictable names in /tmp could be planted by another user
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline"
+[ -d "$STATE_DIR" ] || (umask 077; mkdir -p "$STATE_DIR")
+CTX_STATE="${STATE_DIR}/ctx-${session_id}"
 samples=""
-[ -f "$CTX_STATE" ] && samples=$(<"$CTX_STATE")
+if [ -f "$CTX_STATE" ]; then samples=$(<"$CTX_STATE")
+else find "$STATE_DIR" -type f -mtime +7 -delete 2>/dev/null; fi
 
 # Extract and derive all values in a single jq invocation
 eval "$(jq -r --argjson now "$now" --arg st "$samples" '
@@ -73,27 +77,35 @@ if [ -n "$new_samples" ] && [ "$new_samples" != "[]" ] && [ "$new_samples" != "$
 fi
 
 dir_name="${directory##*/}"
+# Names come from outside (a cloned repo, a directory): drop control characters so they cannot drive the terminal
+for v in model effort agent_name dir_name repo_host repo_owner repo_name cache_ttl cache_miss_cause; do
+    printf -v "$v" '%s' "${!v//[[:cntrl:]]/}"
+done
 used_int=${used_int:-0}
 
 # Colors
-CYAN='\033[36m'; GREEN='\033[32m'; YELLOW='\033[33m'
-RED='\033[31m'; MAGENTA='\033[35m'; DIM='\033[2m'; RESET='\033[0m'
+CYAN=$'\033[36m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'
+RED=$'\033[31m'; MAGENTA=$'\033[35m'; DIM=$'\033[2m'; RESET=$'\033[0m'
 
 # Git caching (5s TTL)
 cache_key=${directory//[^A-Za-z0-9]/_}
 # a negative offset past the start yields nothing, so only a longer key is cut
 [ "${#cache_key}" -gt 100 ] && cache_key=${cache_key: -100}
-CACHE_FILE="/tmp/statusline-git-cache-${cache_key}"
+CACHE_FILE="${STATE_DIR}/git-${cache_key}"
+# Read-only git that does not run programs named by the repo's own config (fsmonitor, external diff, textconv)
+safe_git() {
+    GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -c safe.bareRepository=explicit -C "$directory" "$@" 2>/dev/null
+}
 refresh_git_cache() {
     local cts
     if [ -f "$CACHE_FILE" ]; then
         IFS='|' read -r cts _ < "$CACHE_FILE"
-        [[ $cts =~ ^[0-9]+$ ]] && [ $((now - cts)) -le 5 ] && return
+        [[ $cts =~ ^[0-9]+$ ]] && [ "$cts" -le "$now" ] && [ $((now - cts)) -le 5 ] && return
     fi
-    if git -C "$directory" rev-parse --git-dir > /dev/null 2>&1; then
-        branch=$(git -C "$directory" branch --show-current 2>/dev/null)
-        cached_out=$(git -C "$directory" diff --cached --numstat 2>/dev/null)
-        unstaged_out=$(git -C "$directory" diff --numstat 2>/dev/null)
+    if safe_git rev-parse --git-dir > /dev/null; then
+        branch=$(safe_git branch --show-current)
+        cached_out=$(safe_git diff --no-ext-diff --no-textconv --cached --numstat)
+        unstaged_out=$(safe_git diff --no-ext-diff --no-textconv --numstat)
         read -r staged modified lines_add lines_del < <(printf '%s\n@@\n%s\n' "$cached_out" "$unstaged_out" | awk '/^@@$/{u=1;next} NF{if(u)m++;else s++;a+=$1;d+=$2} END{print s+0,m+0,a+0,d+0}')
         echo "$now|$branch|$staged|$modified|$lines_add|$lines_del" > "$CACHE_FILE"
     else
@@ -109,7 +121,7 @@ remote=""
 git_info=""
 if [ -n "$branch" ]; then
     if [ -n "$remote" ]; then
-        git_info=$(printf '%b' " | \033]8;;${remote}\a${repo_name}\033]8;;\a | ${CYAN}${branch}${RESET}")
+        git_info=" | "$'\033]8;;'"${remote}"$'\a'"${repo_name}"$'\033]8;;\a'" | ${CYAN}${branch}${RESET}"
     else
         git_info=" | ${CYAN}${branch}${RESET}"
     fi
@@ -128,7 +140,7 @@ model_display="$model"
 [ "$fast_mode" = "true" ] && model_display="${model_display} · fast"
 
 # LINE 1: Model, effort, directory, git, agent
-printf '%b' "${DIM}[${model_display}] ${dir_name}${git_info}${agent_display}${RESET}\n"
+printf '%s\n' "${DIM}[${model_display}] ${dir_name}${git_info}${agent_display}${RESET}"
 
 # Context bar. With an auto-compact threshold set, the colour counts toward it, not toward a full window
 tokens_suffix=""
@@ -176,7 +188,7 @@ total_lines=$((lines_added + lines_removed))
 [ "$total_lines" -gt 0 ] && lines_display=" | ${GREEN}+${lines_added}${RESET}/${RED}-${lines_removed}${RESET}"
 
 # LINE 2: Context bar, growth, prompt cache, lines
-printf '%b' "${DIM}${ctx_status}${cache_display}${lines_display}${RESET}\n"
+printf '%s\n' "${DIM}${ctx_status}${cache_display}${lines_display}${RESET}"
 
 # Plan limits (reported by Claude Code after the first response of a session)
 limit_color() {
@@ -194,5 +206,5 @@ if [ -n "$seven_pct" ]; then
 fi
 
 # LINE 3: Plan limits
-[ -n "$plan_display" ] && printf '%b' "${plan_display}\n"
+[ -n "$plan_display" ] && printf '%s\n' "${plan_display}"
 exit 0
