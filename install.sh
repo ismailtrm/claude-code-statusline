@@ -3,6 +3,8 @@
 #   - copies statusline-command.sh to ~/.claude/
 #   - sets the "statusLine" key in ~/.claude/settings.json, leaving every other key alone
 # Files that get replaced are backed up first. Usage: bash install.sh [--yes]
+# Started as "zsh install.sh" or "sh install.sh"? Continue in bash
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,9 +18,8 @@ esac
 for c in jq git; do
   command -v "$c" >/dev/null 2>&1 || { echo "MISSING: $c (Ubuntu: sudo apt install $c, macOS: brew install $c)" >&2; exit 1; }
 done
-# Check the bash that "#!/usr/bin/env bash" will resolve to, not the one running this script
-if ! bash -c '(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 402 ))'; then
-  echo "MISSING: bash 4.2+ is required, found $(bash -c 'echo "$BASH_VERSION"') (macOS: brew install bash)" >&2; exit 1
+if ! jq -n 'now | strflocaltime("%H:%M")' >/dev/null 2>&1; then
+  echo "MISSING: jq 1.6+ is required, found $(jq --version)" >&2; exit 1
 fi
 
 CLAUDE_DIR="$HOME/.claude"

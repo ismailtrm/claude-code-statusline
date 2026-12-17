@@ -12,7 +12,7 @@ Your task: install the status line in this repo into the user's Claude Code. Tal
 ## Steps
 
 1. Detect the operating system. On Windows, tell the user this has to run inside WSL2 (Ubuntu).
-2. Check `bash --version` (4.2 or newer), `jq --version` (1.6 or newer), `command -v git` and `command -v claude`. Show what is missing and install it once approved (macOS: `brew install bash jq`, Ubuntu: `sudo apt install jq git`).
-3. Run `bash install.sh`. The output must contain `Test run:  OK`.
+2. Check `jq --version` (1.6 or newer), `command -v bash`, `command -v git` and `command -v claude`. Any bash from 3.2 up works, and the user's login shell (zsh, fish, ...) does not matter. Show what is missing and install it once approved (macOS: `brew install jq`, Ubuntu: `sudo apt install jq git`).
+3. From the repo root, run `bash install.sh`. The output must contain `Test run:  OK`.
 4. Show the setting with `jq .statusLine ~/.claude/settings.json`.
 5. Tell the user to restart Claude Code, summarize "Reading it" from the README, and list what changed: the installed file and any backups.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
 # Claude Code Status Line (3-line: git info, context + prompt cache, plan limits)
-# Single jq call for performance, Linux-compatible
+# Single jq call for performance. Works with bash 3.2+ on Linux and macOS, whatever the login shell is
 
 IFS= read -r -d '' input
-printf -v now '%(%s)T' -1
+now=${EPOCHSECONDS:-$(date +%s)}  # EPOCHSECONDS is bash 5+; macOS ships bash 3.2
 
 # Context growth needs history: a few (time, tokens) samples per session
 session_id="nosession"
@@ -94,7 +94,15 @@ cache_key=${directory//[^A-Za-z0-9]/_}
 CACHE_FILE="${STATE_DIR}/git-${cache_key}"
 # Read-only git that does not run programs named by the repo's own config (fsmonitor, external diff, textconv)
 safe_git() {
-    GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -c safe.bareRepository=explicit -C "$directory" "$@" 2>/dev/null
+    GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -c safe.bareRepository=explicit -C "$directory" "$@" 2>/dev/null
+}
+# A working-tree diff runs clean filters. Filters from the user's own config (git-lfs) are fine,
+# ones defined by the repo itself are not; if that cannot be determined, assume the repo has them
+repo_has_filters() {
+    local out rc
+    out=$(safe_git config --includes --show-scope --name-only --get-regexp '^filter\..*\.(clean|process)$'); rc=$?
+    [ "$rc" -gt 1 ] && return 0
+    printf '%s\n' "$out" | grep -qE '^(local|worktree)[[:space:]]'
 }
 refresh_git_cache() {
     local cts
@@ -104,9 +112,12 @@ refresh_git_cache() {
     fi
     if safe_git rev-parse --git-dir > /dev/null; then
         branch=$(safe_git branch --show-current)
-        cached_out=$(safe_git diff --no-ext-diff --no-textconv --cached --numstat)
-        unstaged_out=$(safe_git diff --no-ext-diff --no-textconv --numstat)
+        cached_out=$(safe_git diff --no-ext-diff --no-textconv --ignore-submodules=dirty --cached --numstat)
+        unstaged_out=""; unstaged_skipped=""
+        if repo_has_filters; then unstaged_skipped=1
+        else unstaged_out=$(safe_git diff --no-ext-diff --no-textconv --ignore-submodules=dirty --numstat); fi
         read -r staged modified lines_add lines_del < <(printf '%s\n@@\n%s\n' "$cached_out" "$unstaged_out" | awk '/^@@$/{u=1;next} NF{if(u)m++;else s++;a+=$1;d+=$2} END{print s+0,m+0,a+0,d+0}')
+        [ -n "$unstaged_skipped" ] && modified="?"
         echo "$now|$branch|$staged|$modified|$lines_add|$lines_del" > "$CACHE_FILE"
     else
         echo "$now|||||" > "$CACHE_FILE"
@@ -126,7 +137,7 @@ if [ -n "$branch" ]; then
         git_info=" | ${CYAN}${branch}${RESET}"
     fi
     [ "$staged" -gt 0 ] 2>/dev/null && git_info="${git_info} ${GREEN}+${staged}${RESET}"
-    [ "$modified" -gt 0 ] 2>/dev/null && git_info="${git_info} ${YELLOW}~${modified}${RESET}"
+    { [ "$modified" = "?" ] || [ "$modified" -gt 0 ] 2>/dev/null; } && git_info="${git_info} ${YELLOW}~${modified}${RESET}"
     if [ "${lines_add:-0}" -gt 0 ] || [ "${lines_del:-0}" -gt 0 ] 2>/dev/null; then
         git_info="${git_info} ${DIM}(${GREEN}+${lines_add:-0}${RESET}${DIM}/${RED}-${lines_del:-0}${RESET}${DIM})${RESET}"
     fi
