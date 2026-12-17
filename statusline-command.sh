@@ -92,17 +92,18 @@ cache_key=${directory//[^A-Za-z0-9]/_}
 # a negative offset past the start yields nothing, so only a longer key is cut
 [ "${#cache_key}" -gt 100 ] && cache_key=${cache_key: -100}
 CACHE_FILE="${STATE_DIR}/git-${cache_key}"
-# Read-only git that does not run programs named by the repo's own config (fsmonitor, external diff, textconv)
+# Read-only git that does not run programs named by the repo's own config (fsmonitor, hooks, external diff, textconv)
 safe_git() {
-    GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -c safe.bareRepository=explicit -C "$directory" "$@" 2>/dev/null
+    GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -c core.hooksPath=/dev/null \
+        -c diff.autoRefreshIndex=false -c safe.bareRepository=explicit -C "$directory" "$@" 2>/dev/null
 }
 # A working-tree diff runs clean filters. Filters from the user's own config (git-lfs) are fine,
 # ones defined by the repo itself are not; if that cannot be determined, assume the repo has them
 repo_has_filters() {
-    local out rc
-    out=$(safe_git config --includes --show-scope --name-only --get-regexp '^filter\..*\.(clean|process)$'); rc=$?
-    [ "$rc" -gt 1 ] && return 0
-    printf '%s\n' "$out" | grep -qE '^(local|worktree)[[:space:]]'
+    local out
+    out=$(safe_git config --includes --show-scope --name-only --list) || return 0
+    # Bytewise: in a UTF-8 locale a name with invalid bytes would not match
+    printf '%s\n' "$out" | LC_ALL=C grep -qE '^(local|worktree)[[:space:]]+filter\.'
 }
 refresh_git_cache() {
     local cts
