@@ -56,3 +56,7 @@ jq 'del(.statusLine)' "$s" > /tmp/settings.json && cat /tmp/settings.json > "$s"
 rm ~/.claude/statusline-command.sh
 rm -r ~/.cache/claude-statusline
 ```
+
+## License
+
+[MIT](LICENSE)
